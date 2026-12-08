@@ -1,3 +1,3 @@
-# Published bytes as they are: no conversion of line ends, so the SHA-256 in a catalogue
+# Published bytes as they are: no conversion of line ends, so the SHA-256 published in a folder README
 # matches the bytes of a cloned file on every platform.
 * -text

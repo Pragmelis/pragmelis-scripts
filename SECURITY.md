@@ -13,11 +13,10 @@ un détail est nécessaire, Pragmelis vous le demandera par votre interlocuteur 
 
 ## Ce à quoi Pragmelis s'engage
 
-- L'empreinte SHA-256 de chaque script est publiée dans le `catalog.json` de sa release ; elle est recalculée
-  automatiquement avant la publication, puis vérifiée sur les fichiers téléchargeables.
-- Pragmelis ne modifie jamais une version publiée : une correction donne une nouvelle version. Si un fichier téléchargé
-  ne correspond pas à l'empreinte de son catalogue, ne l'exécutez pas et signalez-le.
-- Chaque changement passe le contrôle automatique du dépôt, puis une relecture, avant d'être fusionné.
+- L'empreinte SHA-256 de chaque script est publiée dans le `README.md` de son dossier, avec sa version.
+- Une correction donne une nouvelle version, avec sa nouvelle empreinte. Si un fichier téléchargé ne correspond pas à
+  l'empreinte de son dossier, ne l'exécutez pas et signalez-le.
+- Chaque changement passe par une demande de fusion, relue par Pragmelis avant d'être fusionnée.
 
 ## Ce qui reste à votre charge
 
