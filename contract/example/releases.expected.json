@@ -1,0 +1,10 @@
+{
+  "note": "The release the reading rule keeps for each folder, from releases.json.",
+  "expected": {
+    "sharepoint": "sharepoint/v1.10.0",
+    "autre": "autre/v3.0.0",
+    "demo": "demo/v0.0.95",
+    "sharepointx": "sharepointx/v5.0.0",
+    "absent": null
+  }
+}

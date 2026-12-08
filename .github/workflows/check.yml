@@ -1,0 +1,39 @@
+# Control of every pull request against the catalogue contract (contract/CATALOGUE.md).
+# pull_request only, read only, no secret; a run from an outside contributor waits for an approval (repository setting).
+name: check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the head of the request, full history and tags (immutability is read at every tag)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Tests of the control
+        shell: pwsh
+        run: |
+          Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 5.7.1
+          $c = New-PesterConfiguration
+          $c.Run.Path = 'tests'
+          $c.Run.Exit = $true
+          Invoke-Pester -Configuration $c
+
+      - name: Control of the request
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pwsh -NoProfile -File tools/Test-PragmelisScripts.ps1 -Mode PullRequest -BaseRef $env:BASE_SHA -HeadRef $env:HEAD_SHA
