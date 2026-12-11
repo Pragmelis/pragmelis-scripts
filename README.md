@@ -4,8 +4,11 @@
 French.*
 
 Ces scripts PowerShell appliquent, si vous le décidez, les actions recommandées par un audit Pragmelis de votre tenant
-Microsoft 365. Ils sont facultatifs : chaque action peut aussi se faire à la main. Un administrateur de votre tenant
-les exécute lui-même, sous son propre compte ; Pragmelis n'exécute rien chez vous.
+Microsoft 365. Ils sont facultatifs : chaque action peut aussi se faire à la main.
+
+Chaque script s'exécute sur le tenant du client, avec un compte nominatif qui détient le rôle que le `README.md` de son
+dossier demande (pour `sharepoint/`, le rôle Administrateur SharePoint), avec l'accord formel du client et selon ses
+règles d'exploitation pour ce type de traitement.
 
 Un dossier par solution. Le `README.md` du dossier dit quels scripts il contient, leur version, leur empreinte SHA-256
 et leurs prérequis.
@@ -16,7 +19,7 @@ et leurs prérequis.
 2. Vérifiez que c'est la bonne version : son empreinte doit être celle du `README.md` de son dossier.
 
    ```powershell
-   (Get-FileHash -LiteralPath .\Mon-Script.ps1 -Algorithm SHA256).Hash
+   (Get-FileHash -LiteralPath .\Mon-Script.ps1 -Algorithm SHA256).Hash.ToLowerInvariant()
    ```
 
    Si elle diffère, n'exécutez pas le fichier.
