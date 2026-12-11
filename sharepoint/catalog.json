@@ -1,0 +1,50 @@
+{
+  "catalogVersion": "1.0",
+  "generatedAt": "2026-12-11T09:10:18Z",
+  "scripts": [
+    {
+      "name": "Invoke-SpsVersionLimits",
+      "file": "sharepoint/Invoke-SpsVersionLimits.ps1",
+      "version": "1.0.0",
+      "lever": "L4",
+      "reads": [
+        {
+          "format": "manifest",
+          "formatVersion": "1.1"
+        }
+      ],
+      "sha256": "2f54204e864be951d95247918f3deb2e855caf3f4a93950410f5647f85193eda",
+      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-v1.0.0",
+      "connection": {
+        "mode": "Interactive",
+        "module": "Microsoft.Online.SharePoint.PowerShell",
+        "platform": "Windows",
+        "delegatedPermissions": [],
+        "role": "SharePoint Administrator"
+      },
+      "step": "This script is step 6. Run it after the other actions the audit recommends: check the retention, whole sites, temporary files, duplicates, large files and cold files.",
+      "gestures": [
+        {
+          "name": "Setting",
+          "reversible": true,
+          "confirm": "Medium"
+        },
+        {
+          "name": "AutomaticTrimJob",
+          "reversible": false,
+          "confirm": "High"
+        },
+        {
+          "name": "DeleteBeforeDaysJob",
+          "reversible": false,
+          "confirm": "High",
+          "scenarios": [
+            "Standard",
+            "Aggressive"
+          ]
+        }
+      ],
+      "variants": []
+    }
+  ]
+}
