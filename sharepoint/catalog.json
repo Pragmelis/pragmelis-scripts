@@ -1,6 +1,6 @@
 {
   "catalogVersion": "1.0",
-  "generatedAt": "2026-12-10T16:18:38Z",
+  "generatedAt": "2026-12-11T09:10:18Z",
   "scripts": [
     {
       "name": "Invoke-SpsVersionLimits",
@@ -20,8 +20,7 @@
         "module": "Microsoft.Online.SharePoint.PowerShell",
         "platform": "Windows",
         "delegatedPermissions": [],
-        "role": "SharePoint Administrator",
-        "gdap": "SharePoint Administrator"
+        "role": "SharePoint Administrator"
       },
       "step": "This script is step 6. Run it after the other actions the audit recommends: check the retention, whole sites, temporary files, duplicates, large files and cold files.",
       "gestures": [
