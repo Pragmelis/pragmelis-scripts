@@ -10,8 +10,9 @@ Chaque script s'exécute sur le tenant du client, avec un compte nominatif qui d
 dossier demande (pour `sharepoint/`, le rôle Administrateur SharePoint), avec l'accord formel du client et selon ses
 règles d'exploitation pour ce type de traitement.
 
-Un dossier par solution. Le `README.md` du dossier dit quels scripts il contient, leur version, leur empreinte SHA-256
-et leurs prérequis.
+Un dossier par solution. Le `README.md` du dossier liste ses scripts, avec pour chacun ce qu'il fait, sa version, son
+empreinte SHA-256 et le lien vers sa documentation : un fichier `.md` du même nom que le script (prérequis, ce qu'il
+fait, exécution).
 
 ## Lancer un script
 
