@@ -28,12 +28,12 @@
 
     Execution plan:
       1. Refuse -WhatIf outside the run mode, before anything (Assert-SpsWhatIfMode).
-      2. Resolve the paths of the manifest and of the journal, open the journal, then reserve its file, held to the end (Resolve-SpsRunPath, Get-SpsBlankJournal, Open-SpsJournalFile).
-      3. In the mode export, write the scope list of every library of the manifest, without signing in, and stop (Export-SpsScopeList).
-      4. In the mode check, give a verdict per prerequisite, read no library, write nothing, and stop (Invoke-SpsCheckMode).
-      5. In the mode follow, read the progress of each job of a run journal, write nothing in the tenant, write the journal of follow, and stop (Invoke-SpsFollowMode).
+      2. In the mode export, write the scope list of every library of the manifest, without signing in, and stop (Export-SpsScopeList).
+      3. In the mode check, give a verdict per prerequisite, read no library, write nothing, and stop (Invoke-SpsCheckMode).
+      4. In the mode follow, read the progress of each job of a run journal, write nothing in the tenant, write the journal of follow, and stop (Invoke-SpsFollowMode).
+      5. Resolve the paths of the manifest and of the journal, open the journal, then reserve its file, held to the end (Resolve-SpsRunPath, Get-SpsBlankJournal, Open-SpsJournalFile).
       6. Check the system, PowerShell, the policy of Windows PowerShell and the module (Test-SpsLocalPrerequisite, Assert-SpsVerdict).
-      7. Read the manifest and the scope list, refuse what they cannot use, copy their header to the journal (Test-SpsManifestPrerequisite, Add-SpsManifestToJournal).
+      7. Read the manifest and the scope list, refuse what they cannot use, copy their header to the journal, refuse an exclusion that designates no library (Test-SpsManifestPrerequisite, Add-SpsManifestToJournal, Assert-SpsExclusionWithinManifest).
       8. Plan each site offline, within the scope list, and refuse a manifest of several hosts (Get-SpsRunPlan).
       9. Sign in to the admin centre, the token bound to the tenant of the manifest, and read the role (Test-SpsSessionPrerequisite).
      10. Read the setting of every library of every site, before any gesture (Read-SpsEverySite).
@@ -67,14 +67,17 @@
     The manifest of format 1.1 delivered by the portal (lever L4).
 
 .PARAMETER ExcludeLibrary
-    Libraries to leave untouched, by name, by driveId or by list id.
+    Libraries to leave untouched, by name, by driveId or by list id, each as a value of its own. A value that designates
+    no library of the manifest is refused before any sign-in: a name typed wrong would leave nothing untouched.
 
 .PARAMETER LogPath
     The journal (JSON). By default, next to the manifest, named after the script and the time of the run. In the mode
     follow, the journal of follow: by default, next to the followed journal. The file of the journal is created when
     the run starts, before any connection, and held open to its end: a file that exists already, or a path that cannot
     be created, is refused before anything is done, and no other run can write over the journal or remove it meanwhile.
-    In the mode follow, the file is created after the sign-in, before the first job is read.
+    In the mode follow, the file is created after the sign-in, before the first job is read. If the file cannot be
+    written at the end (a network drive cut meanwhile), the journal goes to a new file next to it, or else in the
+    temporary folder of the account: the path the script shows last is the one to keep.
 
 .PARAMETER ScopePath
     The scope list: the file written by -ExportScopePath for this manifest, from which the client removed the libraries
@@ -88,6 +91,7 @@
 .PARAMETER FollowJournal
     The mode follow: the journal of a run of this script. Each job it queued is read at Microsoft, in reading only; a
     journal of a simulation, of another script or of another tenant than the sign-in is refused before any job is read.
+    Microsoft gives only the latest job of a library: when it is not the one of the journal, the state is OtherJob.
 
 .PARAMETER CheckOnly
     The mode check: a verdict per prerequisite, with what remedies it; it reads no library and writes nothing in the
@@ -109,12 +113,12 @@
     .\Invoke-SpsVersionLimits.ps1 -FollowJournal .\Invoke-SpsVersionLimits-20261211-090000.json
 
 .NOTES
-    Version 1.0.0. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
+    Version 1.0.1. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
     public repository: compare it before running.
 #>
 # =====================================================================================================================
 # Block 1: Parameters
-# The parameters of the script, the constants of the run, the paths it writes to and the journal it opens.
+# The parameters of the script, the constants of the run, the refusal of -WhatIf and the reading of a path.
 # =====================================================================================================================
 
 [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Run')]
@@ -137,7 +141,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $SpsScriptName = 'Invoke-SpsVersionLimits'
-$SpsScriptVersion = '1.0.0'
+$SpsScriptVersion = '1.0.1'
 $SpsFormatVersion = '1.1'
 $SpsLever = 'L4'
 $SpsMinimumAgeDays = 30          # Microsoft deletes no version younger than 30 days.
@@ -152,6 +156,9 @@ $SpsGestures = 'Setting', 'AutomaticTrimJob', 'DeleteBeforeDaysJob'   # the gest
 $SpsCommands = 'Connect-SPOService', 'Get-SPOTenant', 'Get-SPOListVersionPolicy', 'Set-SPOListVersionPolicy', 'New-SPOListFileVersionBatchDeleteJob', 'Get-SPOListFileVersionBatchDeleteJobProgress'
 # The states of a job that runs no more, as Microsoft names them (to confirm at the simulation): no stop command for them.
 $SpsFinishedStates = 'Completed', 'CompleteSuccess', 'Failed', 'Cancelled', 'NoRequestFound', 'NoTrimJobFound'
+# The mode Microsoft gives in BatchDeleteMode for the job of each gesture, as read on a tenant.
+$SpsJobModes = @{ AutomaticTrimJob = 'AutomaticTrim'; DeleteBeforeDaysJob = 'DeleteOlderThanDays' }
+$SpsClockMarginMinutes = 5       # the clock of the workstation may be that far from the one of Microsoft
 $SpsScopeColumns = 'siteKey', 'siteUrl', 'library', 'listId', 'manifestFormat', 'manifestSha256'   # the scope list
 $SpsOutsideScope = 'Outside the scope list of the client.'
 $SpsOnWindows = $IsWindows       # read once: the check of the module tests its refusal on another platform
@@ -191,91 +198,11 @@ function Resolve-SpsDiskPath {
     $full
 }
 
-function Resolve-SpsRunPath {
-    <#
-    .SYNOPSIS
-        The paths of the manifest and of the journal; a folder of the journal that does not exist is refused here.
-    .NOTES
-        Called by: main flow
-        Calls: Resolve-SpsDiskPath
-        Returns: an object with Manifest and Log, both full paths.
-        Writes to the tenant: no
-    #>
-    param([string]$ManifestPath, [string]$LogPath)
-    $manifest = Resolve-SpsDiskPath 'ManifestPath' $ManifestPath
-    $log = if ($LogPath) { Resolve-SpsDiskPath 'LogPath' $LogPath } else { $null }
-    if (-not $log) {
-        $name = '{0}-{1}.json' -f $SpsScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss')
-        $log = Join-Path (Split-Path -Parent $manifest) $name
-    }
-    # Refused before any connection: written at the end, a journal that cannot be written would be lost after the
-    # gestures, with the way back and the commands that follow and stop the jobs.
-    $folder = Split-Path -Parent $log
-    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "The folder of the journal does not exist: $folder. Nothing was done." }
-    [pscustomobject]@{ Manifest = $manifest; Log = $log }
-}
-
-function Get-SpsBlankJournal {
-    <#
-    .SYNOPSIS
-        The journal of the run, blank, with the fingerprint of this script.
-    .NOTES
-        Called by: Invoke-SpsCheckMode, main flow
-        Calls: none
-        Returns: the journal, an ordered dictionary.
-        Writes to the tenant: no
-    #>
-    $sha = try { (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant() } catch { $null }
-    [ordered]@{
-        header    = [ordered]@{
-            script    = [ordered]@{ name = $SpsScriptName; version = $SpsScriptVersion; sha256 = $sha }
-            startedAt = (Get-Date).ToUniversalTime().ToString('o')
-            mode      = if ($WhatIfPreference) { 'WhatIf' } else { 'Run' }
-            step      = $SpsStep
-            notes     = [System.Collections.Generic.List[string]]::new()
-            prerequisites = [System.Collections.Generic.List[object]]::new()
-        }
-        sites     = [System.Collections.Generic.List[object]]::new()
-        libraries = [System.Collections.Generic.List[object]]::new()
-        summary   = [ordered]@{}
-        footer    = [ordered]@{
-            settingNote = 'The automatic setting applies to the future versions of a library; the jobs trim its existing versions.'
-            follow      = 'Get-SPOListFileVersionBatchDeleteJobProgress -Site <url> -List ([guid]''<listId>'') reads the progress of a job (each job in jobs gives its own, ready to copy).'
-            stop        = 'Remove-SPOListFileVersionBatchDeleteJob -Site <url> -List ([guid]''<listId>'') stops a job (each job in jobs gives its own, ready to copy). Versions already deleted do not come back: they skip the recycle bin.'
-            retention   = 'Versions under a retention policy or an eDiscovery hold are not deleted: Microsoft gives them an expiration date instead.'
-            jobs        = [System.Collections.Generic.List[object]]::new()
-        }
-    }
-}
-
 # =====================================================================================================================
 # Block 2: Checks
-# The manifest, the plan of each site, the module and the sign-in: everything is refused here, before any read of a
-# library.
+# The modes that stop before the run, the journal it reserves, then the manifest, the plan of each site, the module and
+# the sign-in: everything is refused here, before any read of a library.
 # =====================================================================================================================
-
-function Open-SpsJournalFile {
-    <#
-    .SYNOPSIS
-        Reserves the journal before anything is done: creates its file, refused if it exists or cannot be created, and
-        holds it open to the end, so that no other run writes over it or removes it meanwhile.
-    .NOTES
-        Called by: Invoke-SpsFollowMode, main flow
-        Calls: none
-        Returns: the file, open for writing, open for reading to the others.
-        Writes to the tenant: no
-    #>
-    param([string]$Path, [string]$Outcome)
-    # CreateNew: the check and the creation are one act of the file system, no run can slip between them. A name that
-    # Windows refuses, or a path that ends on a folder, fails here, before the gestures, not after them.
-    try { return [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read) }
-    catch {
-        $exists = try { Test-Path -LiteralPath $Path } catch { $false }
-        if ($exists) { throw "The journal exists already: $Path. Give another -LogPath, or none. $Outcome" }
-        $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
-        throw "The journal cannot be created at $Path ($reason). Give another -LogPath. $Outcome"
-    }
-}
 
 function Export-SpsScopeList {
     <#
@@ -363,10 +290,90 @@ function Invoke-SpsFollowMode {
     # Reserved after the refusals, which leave no journal of follow, and before the first job is read: held to the end.
     $file = Open-SpsJournalFile -Path $log -Outcome 'No job was read.'
     try {
-        $jobs = @(foreach ($j in $followed.Jobs) { Read-SpsJobProgress -Job $j })
+        $jobs = @(foreach ($j in $followed.Jobs) { Read-SpsJobProgress -Job $j -EndedAt $followed.EndedAt })
         Show-SpsJobProgress -Jobs $jobs
         Save-SpsFollowJournal -Followed $followed -Jobs $jobs -Verdicts $verdicts -File $file -Path $log
     } finally { $file.Dispose() }
+}
+
+function Resolve-SpsRunPath {
+    <#
+    .SYNOPSIS
+        The paths of the manifest and of the journal; a folder of the journal that does not exist is refused here.
+    .NOTES
+        Called by: main flow
+        Calls: Resolve-SpsDiskPath
+        Returns: an object with Manifest and Log, both full paths.
+        Writes to the tenant: no
+    #>
+    param([string]$ManifestPath, [string]$LogPath)
+    $manifest = Resolve-SpsDiskPath 'ManifestPath' $ManifestPath
+    $log = if ($LogPath) { Resolve-SpsDiskPath 'LogPath' $LogPath } else { $null }
+    if (-not $log) {
+        $name = '{0}-{1}.json' -f $SpsScriptName, (Get-Date -Format 'yyyyMMdd-HHmmss')
+        $log = Join-Path (Split-Path -Parent $manifest) $name
+    }
+    # Refused before any connection: the journal holds the way back and the commands that follow and stop the jobs, and
+    # the administrator must find it where they asked for it.
+    $folder = Split-Path -Parent $log
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "The folder of the journal does not exist: $folder. Nothing was done." }
+    [pscustomobject]@{ Manifest = $manifest; Log = $log }
+}
+
+function Get-SpsBlankJournal {
+    <#
+    .SYNOPSIS
+        The journal of the run, blank, with the fingerprint of this script.
+    .NOTES
+        Called by: Invoke-SpsCheckMode, main flow
+        Calls: none
+        Returns: the journal, an ordered dictionary.
+        Writes to the tenant: no
+    #>
+    $sha = try { (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLowerInvariant() } catch { $null }
+    [ordered]@{
+        header    = [ordered]@{
+            script    = [ordered]@{ name = $SpsScriptName; version = $SpsScriptVersion; sha256 = $sha }
+            startedAt = (Get-Date).ToUniversalTime().ToString('o')
+            mode      = if ($WhatIfPreference) { 'WhatIf' } else { 'Run' }
+            step      = $SpsStep
+            notes     = [System.Collections.Generic.List[string]]::new()
+            prerequisites = [System.Collections.Generic.List[object]]::new()
+        }
+        sites     = [System.Collections.Generic.List[object]]::new()
+        libraries = [System.Collections.Generic.List[object]]::new()
+        summary   = [ordered]@{}
+        footer    = [ordered]@{
+            settingNote = 'The automatic setting applies to the future versions of a library; the jobs trim its existing versions.'
+            follow      = 'Get-SPOListFileVersionBatchDeleteJobProgress -Site <url> -List ([guid]''<listId>'') reads the progress of a job (each job in jobs gives its own, ready to copy).'
+            stop        = 'Remove-SPOListFileVersionBatchDeleteJob -Site <url> -List ([guid]''<listId>'') stops a job (each job in jobs gives its own, ready to copy). Versions already deleted do not come back: they skip the recycle bin.'
+            retention   = 'Versions under a retention policy or an eDiscovery hold are not deleted: Microsoft gives them an expiration date instead.'
+            jobs        = [System.Collections.Generic.List[object]]::new()
+        }
+    }
+}
+
+function Open-SpsJournalFile {
+    <#
+    .SYNOPSIS
+        Reserves the journal before anything is done: creates its file, refused if it exists or cannot be created, and
+        holds it open to the end, so that no other run writes over it or removes it meanwhile.
+    .NOTES
+        Called by: Invoke-SpsFollowMode, main flow
+        Calls: none
+        Returns: the file, open for writing, open for reading to the others.
+        Writes to the tenant: no
+    #>
+    param([string]$Path, [string]$Outcome)
+    # CreateNew: the check and the creation are one act of the file system, no run can slip between them. A name that
+    # Windows refuses, or a path that ends on a folder, fails here, before the gestures, not after them.
+    try { return [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read) }
+    catch {
+        $exists = try { Test-Path -LiteralPath $Path } catch { $false }
+        if ($exists) { throw "The journal exists already: $Path. Give another -LogPath, or none. $Outcome" }
+        $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+        throw "The journal cannot be created at $Path ($reason). Give another -LogPath. $Outcome"
+    }
 }
 
 function Read-SpsFollowedJournal {
@@ -375,8 +382,8 @@ function Read-SpsFollowedJournal {
         Reads the journal to follow and refuses, offline, what is not the journal of a run of this script with jobs.
     .NOTES
         Called by: Invoke-SpsFollowMode
-        Calls: Get-SpsField, Test-SpsGuid, Assert-SpsFollowedJob, Get-SpsFileSha
-        Returns: an object with Path, Sha, TenantId, AdminUrl and Jobs.
+        Calls: Get-SpsField, Test-SpsGuid, Assert-SpsFollowedJob, ConvertTo-SpsUtcDate, Get-SpsFileSha
+        Returns: an object with Path, Sha, TenantId, AdminUrl, EndedAt (null when the journal lacks it) and Jobs.
         Writes to the tenant: no
     #>
     param([string]$Path)
@@ -395,7 +402,7 @@ function Read-SpsFollowedJournal {
     $hosts = @($jobs | ForEach-Object { ([uri]$_.url).Host.ToLowerInvariant() } | Sort-Object -Unique)
     if ($hosts.Count -gt 1) { throw "Followed journal refused: its jobs are on several hosts ($($hosts -join ', ')). Nothing was read." }
     $adminUrl = 'https://{0}-admin.sharepoint.com' -f ($hosts[0] -replace '\.sharepoint\.com$', '')
-    [pscustomobject]@{ Path = $Path; Sha = Get-SpsFileSha $Path; TenantId = $tenantId; AdminUrl = $adminUrl; Jobs = $jobs }
+    [pscustomobject]@{ Path = $Path; Sha = Get-SpsFileSha $Path; TenantId = $tenantId; AdminUrl = $adminUrl; EndedAt = ConvertTo-SpsUtcDate (Get-SpsField $header 'endedAt'); Jobs = $jobs }
 }
 
 function Assert-SpsFollowedJob {
@@ -419,6 +426,27 @@ function Assert-SpsFollowedJob {
     elseif ($address) { "is refused: $address" }
     if ($fault) { throw "Followed journal refused: job $Number $fault. Nothing was read." }
     [ordered]@{ siteKey = $siteKey; url = "$url"; name = Get-SpsField $Job 'name'; listId = $listId; gesture = Get-SpsField $Job 'gesture' }
+}
+
+function ConvertTo-SpsUtcDate {
+    <#
+    .SYNOPSIS
+        A date of a journal or of an answer of Microsoft, in UTC; a date without an offset is one in UTC.
+    .NOTES
+        Called by: Get-SpsOtherJobReason, Read-SpsFollowedJournal
+        Calls: none
+        Returns: the date, or $null for a value that is not a date.
+        Writes to the tenant: no
+    #>
+    param($Value)
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [DateTimeKind]::Unspecified) { return [datetime]::SpecifyKind($Value, [DateTimeKind]::Utc) }
+        return $Value.ToUniversalTime()
+    }
+    $date = [datetime]::MinValue
+    $asUtc = [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'
+    if ([datetime]::TryParse("$Value", [Globalization.CultureInfo]::InvariantCulture, $asUtc, [ref]$date)) { return $date }
+    $null
 }
 
 function ConvertTo-SpsVerdict {
@@ -584,7 +612,7 @@ function Get-SpsField {
     .SYNOPSIS
         A field of a JSON object read as a dictionary, or $null when it is absent.
     .NOTES
-        Called by: Add-SpsManifestToJournal, Assert-SpsFollowedJob, Assert-SpsManifestHeader, Assert-SpsManifestSite, Get-SpsAnalysedRange, Get-SpsManifestLibrary, Get-SpsSitePlan, Read-SpsFollowedJournal, Read-SpsManifest, Resolve-SpsSiteLibrary, Test-SpsSiteAge
+        Called by: Add-SpsManifestToJournal, Assert-SpsExclusionWithinManifest, Assert-SpsFollowedJob, Assert-SpsManifestHeader, Assert-SpsManifestSite, Get-SpsAnalysedRange, Get-SpsManifestLibrary, Get-SpsSitePlan, Read-SpsFollowedJournal, Read-SpsManifest, Resolve-SpsSiteLibrary, Test-SpsSiteAge
         Calls: none
         Returns: the value; a list is returned whole.
         Writes to the tenant: no
@@ -889,6 +917,39 @@ function Add-SpsManifestToJournal {
     }
 }
 
+function Assert-SpsExclusionWithinManifest {
+    <#
+    .SYNOPSIS
+        Refuses an exclusion that designates no library of the manifest, before any sign-in.
+    .NOTES
+        Called by: main flow
+        Calls: Get-SpsField, ConvertFrom-SpsDriveId, Test-SpsExcluded
+        Returns: nothing; throws on a refusal, naming each value.
+        Writes to the tenant: no
+    #>
+    param($Manifest, [string[]]$Exclude)
+    # Every library the manifest names, those of a site refused or out of the scope list included: the client who names
+    # one of them made no mistake.
+    $libraries = @(foreach ($s in $Manifest.sites) {
+            $listed = Get-SpsField $s 'libraries'
+            if ($listed -isnot [System.Collections.IList]) { continue }
+            foreach ($l in $listed) {
+                $driveId = Get-SpsField $l 'driveId'
+                $ids = ConvertFrom-SpsDriveId $driveId
+                $listId = if ($ids) { $ids.ListId.ToString() } else { $null }
+                [pscustomobject]@{ name = Get-SpsField $l 'name'; driveId = $driveId; listId = $listId }
+            }
+        })
+    $unknown = @(foreach ($e in $Exclude) {
+            if (-not $e) { continue }
+            $found = $false
+            foreach ($l in $libraries) { if (Test-SpsExcluded $l @($e)) { $found = $true; break } }
+            if (-not $found) { "'$e'" }
+        })
+    # Refused, not noted: the library the client meant to leave untouched would get its jobs, which are irreversible.
+    if ($unknown) { throw "-ExcludeLibrary refused, no library of the manifest has this name, driveId or list id: $($unknown -join '; '). Give each library as a value of its own, written as in the manifest. Nothing was done." }
+}
+
 function Get-SpsRunPlan {
     <#
     .SYNOPSIS
@@ -1069,7 +1130,7 @@ function ConvertFrom-SpsDriveId {
     .SYNOPSIS
         Reads the site, web and list ids out of a driveId of Graph.
     .NOTES
-        Called by: Get-SpsManifestLibrary, Resolve-SpsSiteLibrary
+        Called by: Assert-SpsExclusionWithinManifest, Get-SpsManifestLibrary, Resolve-SpsSiteLibrary
         Calls: none
         Returns: an object with SiteId, WebId and ListId, or $null for a driveId that cannot be read.
         Writes to the tenant: no
@@ -1216,9 +1277,10 @@ function Read-SpsSiteSetting {
         }
         if ($answer.Throttled) { Add-SpsLibraryEntry $Journal $Plan $lib 'Read' 'Skipped' $answer.Message; continue }
         if (-not $answer.Ok -and $read.Count -eq 0) {
-            # Nothing read yet at this address: it may now belong to another site. No write on the site.
+            # The answer of Microsoft does not always tell a site locked from an address given to another site or from a
+            # library gone: no write on the site, and the reason names the three without choosing.
             $Plan.state = 'Refused'
-            $Plan.reason = "The first read of the setting failed at $($Plan.url) ($($answer.Message)). The address may now belong to another site: nothing was done on it."
+            $Plan.reason = "The first read of the setting failed at $($Plan.url) ($($answer.Message)). Check that the site is not locked, that its address has not changed and that the library still exists. Nothing was done on this site."
             return , @()
         }
         if (-not $answer.Ok) { Add-SpsLibraryEntry $Journal $Plan $lib 'Read' 'Skipped' "The library cannot be read any more ($($answer.Message)): removed or moved since the audit."; continue }
@@ -1235,7 +1297,7 @@ function Test-SpsExcluded {
     .SYNOPSIS
         Tells whether the client excluded a library, by its name, its driveId or its list id.
     .NOTES
-        Called by: Read-SpsSiteSetting
+        Called by: Assert-SpsExclusionWithinManifest, Read-SpsSiteSetting
         Calls: none
         Returns: $true or $false.
         Writes to the tenant: no
@@ -1272,7 +1334,8 @@ function Read-SpsLibrarySetting {
         $fields = if ($null -ne $read.Value) { @($read.Value.PSObject.Properties.Name) -join ', ' } else { 'none (no answer)' }
         $Journal.header.notes.Add("Get-SPOListVersionPolicy gave no boolean EnableAutoExpirationVersionTrim; fields read: $fields. Each library is set again: AlreadyDone cannot be told.")
     }
-    $read.Automatic = [bool]$flag
+    # Only a true boolean is the automatic mode: a cast would read the text 'False' as true, and the library never be set.
+    $read.Automatic = $flag -is [bool] -and $flag
     $read.Before = Get-SpsSettingBefore $read.Value
     $read
 }
@@ -1501,12 +1564,13 @@ function Read-SpsJobProgress {
         Reads the progress of one job at Microsoft, in reading only, and the command that stops it while it runs.
     .NOTES
         Called by: Invoke-SpsFollowMode
-        Calls: Invoke-SpsCall, Get-SPOListFileVersionBatchDeleteJobProgress, ConvertTo-SpsQuoted, ConvertTo-SpsListArgument
-        Returns: the job with its state, the fields Microsoft gave (raw), the reason of a read refused and the stop command.
+        Calls: Invoke-SpsCall, Get-SPOListFileVersionBatchDeleteJobProgress, Get-SpsOtherJobReason, ConvertTo-SpsQuoted, ConvertTo-SpsListArgument
+        Returns: the job with its state, the fields Microsoft gave (raw), the reason of a read refused or of another job, and the stop command.
         Writes to the tenant: no
     #>
-    param($Job)
+    param($Job, $EndedAt)
     $entry = [ordered]@{ siteKey = $Job.siteKey; url = $Job.url; name = $Job.name; listId = $Job.listId; gesture = $Job.gesture; state = 'NotRead'; raw = $null; reason = $null; stop = $null }
+    $status = 'NotRead'
     $read = Invoke-SpsCall { Get-SPOListFileVersionBatchDeleteJobProgress -Site $Job.url -List ([guid]$Job.listId) -ErrorAction Stop }
     if ($read.Ok) {
         # The fields are copied as Microsoft gives them; a value that is not a number, a text or a date is written as text.
@@ -1515,13 +1579,41 @@ function Read-SpsJobProgress {
             $raw[$p.Name] = if ($null -eq $p.Value -or $p.Value -is [ValueType] -or $p.Value -is [string]) { $p.Value } else { "$($p.Value)" }
         }
         $entry.raw = $raw
-        $entry.state = if ("$($raw['Status'])") { "$($raw['Status'])" } else { 'Unknown' }
+        $status = if ("$($raw['Status'])") { "$($raw['Status'])" } else { 'Unknown' }
+        $entry.reason = Get-SpsOtherJobReason -Gesture $Job.gesture -Raw $raw -Status $status -EndedAt $EndedAt
+        $entry.state = if ($entry.reason) { 'OtherJob' } else { $status }
     } else {
         $entry.reason = "The progress cannot be read ($($read.Message))."
     }
-    # A job whose state is not known may still run: its stop command is given too.
-    if ($entry.state -notin $SpsFinishedStates) { $entry.stop = "Remove-SPOListFileVersionBatchDeleteJob -Site $(ConvertTo-SpsQuoted $Job.url) -List $(ConvertTo-SpsListArgument $Job.listId)" }
+    # A job whose state is not known may still run: its stop command is given too. So is the one of another job that
+    # runs on the library: its deletions are irreversible as well.
+    if ($status -notin $SpsFinishedStates) { $entry.stop = "Remove-SPOListFileVersionBatchDeleteJob -Site $(ConvertTo-SpsQuoted $Job.url) -List $(ConvertTo-SpsListArgument $Job.listId)" }
     $entry
+}
+
+function Get-SpsOtherJobReason {
+    <#
+    .SYNOPSIS
+        Why the job Microsoft gives for a library is not the one of the journal: its mode, or the time it was asked.
+    .NOTES
+        Called by: Read-SpsJobProgress
+        Calls: ConvertTo-SpsUtcDate
+        Returns: the reason, or $null when it is the job of the journal, or when nothing tells it is not.
+        Writes to the tenant: no
+    #>
+    param([string]$Gesture, $Raw, [string]$Status, $EndedAt)
+    # Microsoft gives one job per library, the latest: without this check, the state of a job asked later, by another
+    # run or by hand, would read as the state of the job of this line.
+    $mode = "$($Raw['BatchDeleteMode'])"
+    $expected = $SpsJobModes[$Gesture]
+    $modeIsKnown = $mode -in $SpsJobModes.Values
+    $otherMode = $expected -and $modeIsKnown -and $mode -ne $expected
+    $requestedAt = ConvertTo-SpsUtcDate $Raw['RequestTimeInUTC']
+    $timesKnown = $requestedAt -and $EndedAt
+    $askedLater = $timesKnown -and $requestedAt -gt $EndedAt.AddMinutes($SpsClockMarginMinutes)
+    if (-not ($otherMode -or $askedLater)) { return $null }
+    $when = if ($requestedAt) { $requestedAt.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) + ' UTC' } else { 'an unknown time' }
+    "Microsoft gives only the latest job of the library, and it is not the one of this line: mode '$mode', requested at $when, state $Status. The state of the job of this line is not given any more; a stop command given here stops the latest one."
 }
 
 # =====================================================================================================================
@@ -1751,6 +1843,8 @@ function Resolve-SpsStoppedSite {
     $read = $ReadBefore -or @($Journal.libraries | Where-Object { $_.gesture -notin 'Read', 'All' })
     $cause = if ($done) { 'The account was refused after gestures of this run went through: the session may have expired, or its rights changed.' }
     elseif (-not $Write -and $read) { 'The account was refused after reads of this run went through: the session may have expired, or its rights changed.' }
+    # A write comes after the read of the same library, with a token of the tenant of the manifest: the manifest is right.
+    elseif ($Write) { 'The account is not SharePoint Administrator of the tenant: it could read this library, not act on it.' }
     else { 'The account is not SharePoint Administrator of the tenant of the manifest, or the manifest is not of this tenant.' }
     # A site where gestures went through does not look untouched.
     $mine = @($Journal.libraries | Where-Object { $_.siteKey -eq $Plan.siteKey -and $_.state -in 'Done', 'WhatIf' })
@@ -1926,20 +2020,35 @@ function Complete-SpsJournal {
 function Write-SpsJournalFile {
     <#
     .SYNOPSIS
-        Writes the journal in the file reserved at the start, over the nothing it holds, then lets the file go.
+        Writes the journal in the file reserved at the start, over the nothing it holds, or in a new file when it fails.
     .NOTES
         Called by: Save-SpsJournal, Save-SpsFollowJournal
         Calls: none
-        Returns: nothing.
+        Returns: the path of the file written; throws when no file takes the journal.
         Writes to the tenant: no
     #>
-    param([IO.FileStream]$File, [string]$Text)
+    param([IO.FileStream]$File, [string]$Text, [string]$Path, [string]$LastFolder = [IO.Path]::GetTempPath())
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Text)
     try {
-        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Text)
         $File.SetLength(0)
         $File.Write($bytes, 0, $bytes.Length)
         $File.Flush($true)
-    } finally { $File.Dispose() }
+        return $Path
+    } catch { $failure = $_.Exception.Message }
+    finally {
+        # A file that could not be written may refuse to close as well: the journal still has to go to another one.
+        try { $File.Dispose() } catch { Write-Verbose "The file of the journal did not close: $($_.Exception.Message)" }
+    }
+    # The gestures are done: without the journal, the way back and the commands that stop the jobs would be lost.
+    $name = '{0}-{1}.json' -f [IO.Path]::GetFileNameWithoutExtension($Path), [guid]::NewGuid().ToString('N').Substring(0, 8)
+    foreach ($folder in [IO.Path]::GetDirectoryName($Path), $LastFolder) {
+        $other = [IO.Path]::Combine($folder, $name)
+        try { [IO.File]::WriteAllBytes($other, $bytes) }
+        catch { $failure = "$failure; ${other}: $($_.Exception.Message)"; continue }
+        Write-Warning "The journal could not be written to $Path ($failure). It is in $other."
+        return $other
+    }
+    throw "The journal cannot be written to $Path, nor in another file ($failure)."
 }
 
 function Save-SpsJournal {
@@ -1949,10 +2058,10 @@ function Save-SpsJournal {
     .NOTES
         Called by: main flow
         Calls: Write-SpsJournalFile
-        Returns: nothing.
+        Returns: the path of the journal written.
         Writes to the tenant: no
     #>
-    param($Journal, [IO.FileStream]$File)
+    param($Journal, [IO.FileStream]$File, [string]$Path)
     $sites = @($Journal.sites)
     $Journal.summary = [ordered]@{
         automaticSites = @($sites | Where-Object { $_.automatic }).Count
@@ -1965,7 +2074,7 @@ function Save-SpsJournal {
     # Written past -WhatIf on purpose: the journal of a simulation is its result.
     # ASCII only: any character beyond is written \uXXXX, so that the journal reads the same in any encoding, Windows
     # PowerShell 5.1 reading a file without BOM as ANSI included, and no byte of an address turns into a quote.
-    Write-SpsJournalFile -File $File -Text ($Journal | ConvertTo-Json -Depth 10 -EscapeHandling EscapeNonAscii)
+    Write-SpsJournalFile -File $File -Path $Path -Text ($Journal | ConvertTo-Json -Depth 10 -EscapeHandling EscapeNonAscii)
 }
 
 function Show-SpsJobProgress {
@@ -1981,9 +2090,15 @@ function Show-SpsJobProgress {
     param($Jobs)
     Write-Information 'Jobs of the followed journal (site | library | gesture | state | what Microsoft says):' -InformationAction Continue
     foreach ($j in $Jobs) {
-        $says = if ($j.raw) { @($j.raw.Keys | Where-Object { $_ -ne 'Status' } | ForEach-Object { "$_=$($j.raw[$_])" }) -join '; ' } else { $j.reason }
-        Write-Information "  $($j.siteKey) | $($j.name) | $($j.gesture) | $($j.state) | $says" -InformationAction Continue
-        if ($j.stop) { Write-Information "    To stop it: $($j.stop)" -InformationAction Continue }
+        $raw = if ($j.raw) { $j.raw } else { @{} }
+        # Status has its own column.
+        $names = @($raw.Keys | Where-Object { $_ -ne 'Status' })
+        $fields = @($names | ForEach-Object { "$_=$($raw[$_])" }) -join '; '
+        $says = "$($j.reason) $fields".Trim()
+        # The address, not the key of the site: in a manifest the key is a GUID, which names no site to the reader.
+        Write-Information "  $($j.url) | $($j.name) | $($j.gesture) | $($j.state) | $says" -InformationAction Continue
+        $label = if ($j.state -eq 'OtherJob') { 'To stop that other job' } else { 'To stop it' }
+        if ($j.stop) { Write-Information "    ${label}: $($j.stop)" -InformationAction Continue }
     }
     Write-Information 'A job stopped does not bring back the versions already deleted: they skip the recycle bin.' -InformationAction Continue
 }
@@ -2014,8 +2129,8 @@ function Save-SpsFollowJournal {
         jobs    = $Jobs
         summary = $summary
     }
-    Write-SpsJournalFile -File $File -Text ($journal | ConvertTo-Json -Depth 10 -EscapeHandling EscapeNonAscii)
-    Write-Information "Journal of follow: $Path" -InformationAction Continue
+    $written = Write-SpsJournalFile -File $File -Path $Path -Text ($journal | ConvertTo-Json -Depth 10 -EscapeHandling EscapeNonAscii)
+    Write-Information "Journal of follow: $written" -InformationAction Continue
 }
 
 # =====================================================================================================================
@@ -2051,6 +2166,7 @@ try {
     Assert-SpsVerdict -Verdicts $verdicts
     $manifest = $read.Manifest
     Add-SpsManifestToJournal -Journal $journal -Manifest $manifest -Sha $read.Sha -Scope $read.Scope
+    Assert-SpsExclusionWithinManifest -Manifest $manifest -Exclude $ExcludeLibrary
     $runPlan = Get-SpsRunPlan -Journal $journal -Manifest $manifest -Scope $read.Scope
     if (-not $runPlan.Todo) { Add-SpsNotCheckedVerdict $verdicts 'No site of the manifest is to be acted on: no sign-in.' }
     if ($runPlan.Todo) {
@@ -2074,9 +2190,9 @@ try {
     $plans = if ($runPlan) { $runPlan.Plans } else { @() }
     try {
         Complete-SpsJournal -Journal $journal -Plans $plans
-        Save-SpsJournal -Journal $journal -File $journalFile
+        $written = Save-SpsJournal -Journal $journal -File $journalFile -Path $paths.Log
     } finally { $journalFile.Dispose() }
-    Write-Information "Journal: $($paths.Log)" -InformationAction Continue
+    Write-Information "Journal: $written" -InformationAction Continue
     # The first line of the reading the README gives, ready to copy: the path quoted, an apostrophe in it included.
-    Write-Information ('$journal = Get-Content -LiteralPath {0} -Raw | ConvertFrom-Json' -f (ConvertTo-SpsQuoted $paths.Log)) -InformationAction Continue
+    Write-Information ('$journal = Get-Content -LiteralPath {0} -Raw | ConvertFrom-Json' -f (ConvertTo-SpsQuoted $written)) -InformationAction Continue
 }
