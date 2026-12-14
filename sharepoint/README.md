@@ -5,6 +5,6 @@ sa documentation (prérequis, ce qu'il fait, exécution) est dans le fichier `.m
 
 | Script | Ce qu'il fait | Version | Empreinte SHA-256 | Documentation |
 |---|---|---|---|---|
-| `Invoke-SpsVersionLimits.ps1` | règle les bibliothèques en limites automatiques de versions de Microsoft, puis fait supprimer par Microsoft les versions que ces limites ne garderaient pas et, aux scénarios Standard et Agressif, celles plus anciennes que l'âge retenu (irréversible ; Microsoft les détermine au jour de l'exécution, pas au jour de l'audit) | 1.0.0 | `2f54204e864be951d95247918f3deb2e855caf3f4a93950410f5647f85193eda` | [`Invoke-SpsVersionLimits.md`](Invoke-SpsVersionLimits.md) |
+| `Invoke-SpsVersionLimits.ps1` | règle les bibliothèques en limites automatiques de versions de Microsoft, puis fait supprimer par Microsoft les versions que ces limites ne garderaient pas et, aux scénarios Standard et Agressif, celles plus anciennes que l'âge retenu (irréversible ; Microsoft les détermine au jour de l'exécution, pas au jour de l'audit) | 1.0.1 | `6757d2639458759d73e5541589a9ca56f435538cedceeed44b5a41674e434844` | [`Invoke-SpsVersionLimits.md`](Invoke-SpsVersionLimits.md) |
 
 Avant toute exécution, vérifiez l'empreinte du fichier téléchargé comme le dit le [`README.md`](../README.md) du dépôt.

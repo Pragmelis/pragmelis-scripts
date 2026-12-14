@@ -1,6 +1,6 @@
 # `Invoke-SpsVersionLimits.ps1` : limites de versions
 
-Version 1.0.0. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
+Version 1.0.1. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
 exécution, comme le dit le [`README.md`](../README.md) du dépôt.
 
 Ce script s'exécute sur le tenant du client, avec un compte nominatif qui détient le rôle Administrateur
@@ -51,7 +51,9 @@ côté, gestes réversibles et irréversibles prévus) et demande une **confirma
 vide vaut non, et rien n'est fait. Puis, pour chacune des bibliothèques retenues :
 
 1. **Il relit le réglage de versions de la bibliothèque**, juste avant d'agir. Si la première lecture d'un site
-   échoue, le site est refusé, sans aucune écriture.
+   échoue, le site est refusé (`Refused` au journal), sans aucune écriture. C'est le cas d'un site verrouillé, mais aussi
+   d'un site dont l'adresse a changé ou d'une bibliothèque supprimée : Microsoft ne dit pas toujours laquelle de ces
+   causes est la bonne.
 2. **Il règle la bibliothèque en limites automatiques de versions** de Microsoft, si elle ne l'est pas déjà.
    **Réversible.** Le journal garde, pour chaque bibliothèque, le réglage lu avant le geste et la commande
    `Set-SPOListVersionPolicy` qui le remet (limite du nombre de versions, de versions mineures s'il y en avait une, et
@@ -76,9 +78,9 @@ fichiers inutilisés), faites-les **avant** celle-ci.
 
 ## Ce qu'il ne fait pas
 
-- **Pas de traitement fichier par fichier en version 1.0.0.** Les suppressions des gestes 3 et 4 portent sur des
+- **Pas de traitement fichier par fichier en version 1.0.1.** Les suppressions des gestes 3 et 4 portent sur des
   bibliothèques entières, jamais sur une liste de fichiers.
-- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.0, aucun geste n'est fait sur eux,
+- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.1, aucun geste n'est fait sur eux,
   et le journal les nomme.
 - Il n'abaisse aucune limite de versions, et ne change aucun autre réglage que celui du geste 2.
 - Il ne règle aucun OneDrive : une adresse de OneDrive est refusée, sans effet sur les autres sites.
@@ -103,6 +105,11 @@ récapitulatif, n'écrit rien, et son journal dit ce qu'il ferait. Relisez ce jo
 .\Invoke-SpsVersionLimits.ps1 -ManifestPath .\manifeste.json -ScopePath .\perimetre.csv -ExcludeLibrary 'Archives projet'
 ```
 
+`-ExcludeLibrary` laisse de côté les bibliothèques nommées, chacune comme une valeur à part, séparées par des
+virgules : `-ExcludeLibrary 'Archives projet', 'Contrats'`. Une valeur qui ne désigne aucune bibliothèque du manifeste
+(une faute de frappe, par exemple) est refusée avant toute connexion, et le script la nomme : rien n'est fait tant
+qu'elle n'est pas corrigée.
+
 `-Confirm:$false` passe la confirmation du récapitulatif et celles des gestes irréversibles : le récapitulatif reste
 affiché et écrit au journal, qui note que la confirmation a été donnée par paramètre. Ne l'employez qu'après avoir lu
 le récapitulatif d'une simulation.
@@ -110,7 +117,9 @@ le récapitulatif d'une simulation.
 Le journal (JSON) est écrit à côté du manifeste, sauf si `-LogPath` en donne un autre. Le script crée son fichier dès
 le lancement, avant toute connexion, et le garde ouvert jusqu'à la fin : un `-LogPath` déjà présent (celui d'une
 exécution précédente, par exemple) ou impossible à créer est refusé avant tout geste, et aucune autre exécution ne
-peut écraser ni supprimer le journal pendant celle-ci. Les messages du script et de son journal sont en anglais.
+peut écraser ni supprimer le journal pendant celle-ci. Si ce fichier ne peut plus être écrit à la fin (un lecteur réseau
+coupé entre-temps, par exemple), le journal va dans un nouveau fichier à côté, ou à défaut dans le dossier temporaire de
+votre compte : gardez le chemin que le script affiche en dernier. Les messages du script et de son journal sont en anglais.
 
 ## Suivi des tâches
 
@@ -129,6 +138,10 @@ existe : son fichier est créé avant la lecture de la première tâche et gard�
 d'un autre script ou d'un autre tenant que celui de la connexion est refusé avant toute lecture. Relancez-le pour
 suivre les tâches dans le temps.
 
+Microsoft ne donne que la **dernière tâche** de chaque bibliothèque. Si une autre tâche a été demandée depuis, par une
+nouvelle exécution ou à la main, l'état affiché est `OtherJob` : le script dit laquelle Microsoft a rendue et dans quel
+état elle est, au lieu de l'attribuer à celle du journal.
+
 Pour copier une commande du journal (retour au réglage, suivi ou arrêt d'une tâche, relance d'une tâche refusée),
 lisez-le par PowerShell : **ne copiez jamais une commande depuis le fichier ouvert dans un éditeur**, où une lettre
 accentuée d'une adresse est écrite sous la forme `\u00d1`. La première ligne, le script l'affiche toute prête en fin
@@ -140,6 +153,15 @@ $journal = Get-Content -LiteralPath '<chemin du journal>' -Raw | ConvertFrom-Jso
 $journal.libraries | Where-Object revert | ForEach-Object { "# $($_.name) : retour au réglage d'avant"; $_.revert }
 $journal.footer.jobs | ForEach-Object { "# $($_.name) : suivi, puis arrêt de la tâche"; $_.follow; $_.stop }
 $journal.libraries | Where-Object reason -like '*-Site *' | ForEach-Object { "# $($_.name) : tâche refusée"; $_.reason }
+```
+
+Ces commandes sont celles du module de SharePoint Online : elles ne répondent que dans une fenêtre où **le module est
+chargé** et **une session ouverte**, avec le même compte Administrateur SharePoint. Dans une nouvelle fenêtre
+PowerShell 7, une fois le journal lu comme ci-dessus :
+
+```powershell
+Import-Module Microsoft.Online.SharePoint.PowerShell -UseWindowsPowerShell
+Connect-SPOService -Url $journal.header.adminUrl
 ```
 
 Dans ces commandes, la bibliothèque est désignée par son identifiant, écrit `-List ([guid]'…')`. Gardez cette forme :
