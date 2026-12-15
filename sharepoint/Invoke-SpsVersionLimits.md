@@ -1,6 +1,6 @@
 # `Invoke-SpsVersionLimits.ps1` : limites de versions
 
-Version 1.0.1. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
+Version 1.0.2. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
 exécution, comme le dit le [`README.md`](../README.md) du dépôt.
 
 Ce script s'exécute sur le tenant du client, avec un compte nominatif qui détient le rôle Administrateur
@@ -78,9 +78,9 @@ fichiers inutilisés), faites-les **avant** celle-ci.
 
 ## Ce qu'il ne fait pas
 
-- **Pas de traitement fichier par fichier en version 1.0.1.** Les suppressions des gestes 3 et 4 portent sur des
+- **Pas de traitement fichier par fichier en version 1.0.2.** Les suppressions des gestes 3 et 4 portent sur des
   bibliothèques entières, jamais sur une liste de fichiers.
-- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.1, aucun geste n'est fait sur eux,
+- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.2, aucun geste n'est fait sur eux,
   et le journal les nomme.
 - Il n'abaisse aucune limite de versions, et ne change aucun autre réglage que celui du geste 2.
 - Il ne règle aucun OneDrive : une adresse de OneDrive est refusée, sans effet sur les autres sites.
@@ -140,7 +140,9 @@ suivre les tâches dans le temps.
 
 Microsoft ne donne que la **dernière tâche** de chaque bibliothèque. Si une autre tâche a été demandée depuis, par une
 nouvelle exécution ou à la main, l'état affiché est `OtherJob` : le script dit laquelle Microsoft a rendue et dans quel
-état elle est, au lieu de l'attribuer à celle du journal.
+état elle est, au lieu de l'attribuer à celle du journal. Une exception : une tâche du même geste, demandée dans les
+cinq minutes qui suivent la fin de l'exécution, garde l'état donné par Microsoft, sans `OtherJob`. Cette marge couvre
+l'écart possible entre l'horloge de votre poste et celle de Microsoft.
 
 Pour copier une commande du journal (retour au réglage, suivi ou arrêt d'une tâche, relance d'une tâche refusée),
 lisez-le par PowerShell : **ne copiez jamais une commande depuis le fichier ouvert dans un éditeur**, où une lettre
