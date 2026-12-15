@@ -1,11 +1,11 @@
 {
   "catalogVersion": "1.0",
-  "generatedAt": "2026-12-14T07:48:32Z",
+  "generatedAt": "2026-12-15T16:07:54Z",
   "scripts": [
     {
       "name": "Invoke-SpsVersionLimits",
       "file": "sharepoint/Invoke-SpsVersionLimits.ps1",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "lever": "L4",
       "reads": [
         {
@@ -13,8 +13,8 @@
           "formatVersion": "1.1"
         }
       ],
-      "sha256": "6757d2639458759d73e5541589a9ca56f435538cedceeed44b5a41674e434844",
-      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-v1.0.1",
+      "sha256": "6975eb06cfd7a0eeed6bbacd997ef54f40ba45453b6e7e186cf811c883317ba7",
+      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-v1.0.2",
       "connection": {
         "mode": "Interactive",
         "module": "Microsoft.Online.SharePoint.PowerShell",

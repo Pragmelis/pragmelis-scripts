@@ -113,7 +113,7 @@
     .\Invoke-SpsVersionLimits.ps1 -FollowJournal .\Invoke-SpsVersionLimits-20261211-090000.json
 
 .NOTES
-    Version 1.0.1. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
+    Version 1.0.2. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
     public repository: compare it before running.
 #>
 # =====================================================================================================================
@@ -141,7 +141,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $SpsScriptName = 'Invoke-SpsVersionLimits'
-$SpsScriptVersion = '1.0.1'
+$SpsScriptVersion = '1.0.2'
 $SpsFormatVersion = '1.1'
 $SpsLever = 'L4'
 $SpsMinimumAgeDays = 30          # Microsoft deletes no version younger than 30 days.
@@ -155,7 +155,8 @@ $SpsStep = [ordered]@{
 $SpsGestures = 'Setting', 'AutomaticTrimJob', 'DeleteBeforeDaysJob'   # the gestures of the journal
 $SpsCommands = 'Connect-SPOService', 'Get-SPOTenant', 'Get-SPOListVersionPolicy', 'Set-SPOListVersionPolicy', 'New-SPOListFileVersionBatchDeleteJob', 'Get-SPOListFileVersionBatchDeleteJobProgress'
 # The states of a job that runs no more, as Microsoft names them (to confirm at the simulation): no stop command for them.
-$SpsFinishedStates = 'Completed', 'CompleteSuccess', 'Failed', 'Cancelled', 'NoRequestFound', 'NoTrimJobFound'
+$SpsNoJobStates = 'NoRequestFound', 'NoTrimJobFound'   # Microsoft has no job for the library
+$SpsFinishedStates = @('Completed', 'CompleteSuccess', 'Failed', 'Cancelled') + $SpsNoJobStates
 # The mode Microsoft gives in BatchDeleteMode for the job of each gesture, as read on a tenant.
 $SpsJobModes = @{ AutomaticTrimJob = 'AutomaticTrim'; DeleteBeforeDaysJob = 'DeleteOlderThanDays' }
 $SpsClockMarginMinutes = 5       # the clock of the workstation may be that far from the one of Microsoft
@@ -1066,10 +1067,11 @@ function Test-SpsSiteAge {
     if ($age -lt $SpsMinimumAgeDays) { return @{ Refused = "olderThanDays $age is under $SpsMinimumAgeDays days, the minimum age of Microsoft." } }
     if ($age -ne $profileAge) { return @{ Refused = "olderThanDays $age differs from versionsMode.autoAgeDays.$key ($profileAge) of the profile." } }
     # Microsoft's job deletes every version older than 2023-01-01 whatever the age: an age that reaches before that date
-    # would delete versions younger than the age of the scenario.
+    # would delete versions younger than the age of the scenario. The day itself is refused too: Microsoft does not say
+    # in which time zone it counts it, and a zone behind UTC would take some hours of versions with it.
     $reach = ([datetime]::UtcNow.Date - [datetime]::new(2023, 1, 1)).Days
-    if ($age -gt $reach) {
-        return @{ Refused = "olderThanDays $age reaches before 2023-01-01 ($reach days today): Microsoft's job deletes every version older than 2023-01-01 whatever the age, so it would delete beyond the scenario. Nothing was done on the site." }
+    if ($age -ge $reach) {
+        return @{ Refused = "olderThanDays $age reaches 2023-01-01 or before ($reach days today): Microsoft's job deletes every version older than 2023-01-01 whatever the age, so it could delete beyond the scenario. Nothing was done on the site." }
     }
     @{ Days = [int]$age }
 }
@@ -1598,10 +1600,12 @@ function Get-SpsOtherJobReason {
     .NOTES
         Called by: Read-SpsJobProgress
         Calls: ConvertTo-SpsUtcDate
-        Returns: the reason, or $null when it is the job of the journal, or when nothing tells it is not.
+        Returns: the reason, or $null when it is the job of the journal, when Microsoft has no job, or when nothing tells it is not.
         Writes to the tenant: no
     #>
     param([string]$Gesture, $Raw, [string]$Status, $EndedAt)
+    # No job at all is no other job, whatever mode or time would come with it: there is nothing to follow nor to stop.
+    if ($Status -in $SpsNoJobStates) { return $null }
     # Microsoft gives one job per library, the latest: without this check, the state of a job asked later, by another
     # run or by hand, would read as the state of the job of this line.
     $mode = "$($Raw['BatchDeleteMode'])"
@@ -2006,9 +2010,15 @@ function Complete-SpsJournal {
     param($Journal, $Plans)
     foreach ($p in $Plans) {
         if (-not $p.state) {
-            $p.state = 'Skipped'
+            # A site stopped after a gesture does not look untouched: its jobs delete versions, and they go on at Microsoft.
+            $mine = @($Journal.libraries | Where-Object { $_.siteKey -eq $p.siteKey -and $_.state -in 'Done', 'WhatIf' })
+            $p.state = if (-not $mine) { 'Skipped' } elseif ($WhatIfPreference) { 'WhatIf' } else { 'Done' }
+            $stand = if ($p.state -eq 'Done') { ' The gestures already done on this site stand.' } else { '' }
+            # A job enters the journal when Microsoft answers: one asked just before the stop may run and be in no list.
+            $reached = @($Journal.libraries | Where-Object { $_.siteKey -eq $p.siteKey -and $_.gesture -eq 'Setting' })
+            $check = if ($reached -and -not $WhatIfPreference) { ' A job asked when the run stopped may run without being listed: read the progress of its libraries with the command of footer.follow.' } else { '' }
             $error1 = if ($Journal.header.error) { " ($($Journal.header.error))" } else { '' }
-            $p.reason = "The run ended before this site was finished${error1}: see the entries of its libraries."
+            $p.reason = "The run ended before this site was finished${error1}: see the entries of its libraries.$stand$check"
         }
         $Journal.sites.Add([ordered]@{
                 siteKey = $p.siteKey; url = $p.url; automatic = $p.automatic; state = $p.state; reason = $p.reason
