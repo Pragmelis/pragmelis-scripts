@@ -1,6 +1,6 @@
 # `Invoke-SpsVersionLimits.ps1` : limites de versions
 
-Version 1.0.2. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
+Version 1.0.3. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
 exécution, comme le dit le [`README.md`](../README.md) du dépôt.
 
 Ce script s'exécute sur le tenant du client, avec un compte nominatif qui détient le rôle Administrateur
@@ -37,6 +37,13 @@ lui-même, avec toutes les bibliothèques du manifeste (`-ExportScopePath`, sans
 ouvre dans Excel, dont on retire les lignes des bibliothèques à laisser de côté, sans rien changer d'autre. Donnée
 ensuite par `-ScopePath`, elle ne fait que restreindre le manifeste : une ligne qui n'y est pas, ou une liste écrite
 pour un autre manifeste, la fait refuser entière, avant toute connexion, et le script nomme chaque ligne fautive.
+Certains noms y portent une apostrophe de plus, par exemple `Contrats;'+33` : elle empêche le tableur de lire une partie
+du nom comme une formule. Gardée ou effacée dans la liste, elle ne gêne pas le script ; pour `-ExcludeLibrary`, écrivez le
+nom sans elle. Un saut de ligne dans un nom y devient une espace.
+
+Si Excel affiche chaque ligne dans une seule cellule, ne l'enregistrez pas : il est réglé sur un autre séparateur. Ouvrez la
+liste par **Données > À partir d'un fichier texte/CSV**, séparateur point-virgule, puis retirez les lignes. Sinon, la liste
+peut être refusée en entier : rien n'est alors fait.
 
 **Ce fichier porte l'identifiant de votre tenant et les adresses de vos sites.** Gardez-le privé : ne le publiez pas,
 ne le joignez jamais à un signalement ou à une demande d'aide, et supprimez-le après usage. Il en va de même de la
@@ -78,9 +85,9 @@ fichiers inutilisés), faites-les **avant** celle-ci.
 
 ## Ce qu'il ne fait pas
 
-- **Pas de traitement fichier par fichier en version 1.0.2.** Les suppressions des gestes 3 et 4 portent sur des
+- **Pas de traitement fichier par fichier en version 1.0.3.** Les suppressions des gestes 3 et 4 portent sur des
   bibliothèques entières, jamais sur une liste de fichiers.
-- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.2, aucun geste n'est fait sur eux,
+- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.3, aucun geste n'est fait sur eux,
   et le journal les nomme.
 - Il n'abaisse aucune limite de versions, et ne change aucun autre réglage que celui du geste 2.
 - Il ne règle aucun OneDrive : une adresse de OneDrive est refusée, sans effet sur les autres sites.

@@ -87,6 +87,7 @@
 .PARAMETER ExportScopePath
     The mode export: writes to this new file the scope list of every library of the manifest (CSV, separator ;, UTF-8),
     with the fingerprint of the manifest on each line, then stops. It does not sign in and writes nothing in the tenant.
+    An apostrophe is added in a name of library where a spreadsheet would start a formula.
 
 .PARAMETER FollowJournal
     The mode follow: the journal of a run of this script. Each job it queued is read at Microsoft, in reading only; a
@@ -113,7 +114,7 @@
     .\Invoke-SpsVersionLimits.ps1 -FollowJournal .\Invoke-SpsVersionLimits-20261211-090000.json
 
 .NOTES
-    Version 1.0.2. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
+    Version 1.0.3. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
     public repository: compare it before running.
 #>
 # =====================================================================================================================
@@ -141,7 +142,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $SpsScriptName = 'Invoke-SpsVersionLimits'
-$SpsScriptVersion = '1.0.2'
+$SpsScriptVersion = '1.0.3'
 $SpsFormatVersion = '1.1'
 $SpsLever = 'L4'
 $SpsMinimumAgeDays = 30          # Microsoft deletes no version younger than 30 days.
@@ -211,7 +212,7 @@ function Export-SpsScopeList {
         The mode export: writes the scope list of every library of the manifest to a new file, without signing in.
     .NOTES
         Called by: main flow
-        Calls: Resolve-SpsDiskPath, Read-SpsManifest, Get-SpsFileSha, Get-SpsManifestLibrary
+        Calls: Resolve-SpsDiskPath, Read-SpsManifest, Get-SpsFileSha, Get-SpsManifestLibrary, ConvertTo-SpsSheetText
         Returns: nothing; throws on a refusal, before anything is written.
         Writes to the tenant: no
     #>
@@ -223,7 +224,7 @@ function Export-SpsScopeList {
     $sha = Get-SpsFileSha $manifestFull
     $rows = @(Get-SpsManifestLibrary $manifest | ForEach-Object {
             [pscustomobject][ordered]@{
-                siteKey = $_.siteKey; siteUrl = $_.siteUrl; library = $_.library; listId = $_.listId
+                siteKey = $_.siteKey; siteUrl = $_.siteUrl; library = ConvertTo-SpsSheetText $_.library; listId = $_.listId
                 manifestFormat = $manifest.formatVersion; manifestSha256 = $sha
             } })
     # Separator ; and a BOM: Excel opens it as it is. A field that holds a ; or a quote is quoted.
@@ -231,6 +232,23 @@ function Export-SpsScopeList {
     try { [IO.File]::WriteAllText($out, ($lines -join "`r`n") + "`r`n", [Text.UTF8Encoding]::new($true)) }
     catch { throw "The scope list cannot be written to $out ($($_.Exception.Message)). Nothing was written." }
     Write-Information "Scope list: $out ($($rows.Count) libraries). Remove the lines of the libraries to leave untouched, change nothing else, then give it with -ScopePath." -InformationAction Continue
+}
+
+function ConvertTo-SpsSheetText {
+    <#
+    .SYNOPSIS
+        Puts a name on one line, with an apostrophe wherever a spreadsheet would start a formula: the name becomes a text.
+    .NOTES
+        Called by: Export-SpsScopeList, Assert-SpsScopeWithinManifest
+        Calls: none
+        Returns: the name, as it is when it holds no line break, no null, and nothing a spreadsheet would compute.
+        Writes to the tenant: no
+    #>
+    param([string]$Name)
+    # Whoever owns a site chooses the name of its libraries, and the scope list is made to be opened in a spreadsheet,
+    # which cuts the lines at the separator of its own settings: a cell may start inside the name. The portal has the same rule.
+    $oneLine = $Name -creplace '\0', '' -creplace '[\r\n]+', ' '   # a null would hide the sign
+    $oneLine -creplace '\A(?=[=+\-@\t])', "'" -creplace '([,;\t|])(?="*[=+\-@])', '$1'''
 }
 
 function Invoke-SpsCheckMode {
@@ -704,7 +722,7 @@ function Assert-SpsScopeWithinManifest {
         The guard of the scope list: every line must be a library of the manifest given, or the whole list is refused.
     .NOTES
         Called by: Test-SpsManifestPrerequisite
-        Calls: Read-SpsScopeFile, Get-SpsManifestLibrary, ConvertTo-SpsScopeUrl, Test-SpsScopeLine, Get-SpsFileSha
+        Calls: Read-SpsScopeFile, Get-SpsManifestLibrary, ConvertTo-SpsScopeUrl, Test-SpsScopeLine, ConvertTo-SpsSheetText, Get-SpsFileSha
         Returns: the scope: Keys (site and list id), Sites, Notes, Sha, Total; throws on a refusal, naming each line.
         Writes to the tenant: no
     #>
@@ -725,12 +743,16 @@ function Assert-SpsScopeWithinManifest {
         $key = "$($row.siteKey)|$($row.listId)".ToLowerInvariant()
         $null = $sites.Add($row.siteKey)
         # A line given twice is one line. A name that differs is not refused: the library may have been renamed.
-        if ($keys.Add($key) -and $row.library -cne $known[$key].library) {
-            $notes.Add("Scope list, line ${line}: library '$($row.library)' is named '$($known[$key].library)' in the manifest; its list id is kept.")
+        # The same name whatever the export and the spreadsheet did to it: an apostrophe more or less, the spaces around it.
+        $name = $known[$key].library
+        $given, $expected = foreach ($n in $row.library, $name) { ((ConvertTo-SpsSheetText $n) -creplace "'", '').Trim() }
+        $isRenamed = $given -cne $expected
+        if ($keys.Add($key) -and $isRenamed) {
+            $notes.Add("Scope list, line ${line}: library '$($row.library)' is named '$name' in the manifest; its list id is kept.")
         }
     }
     if (-not $file.Rows) { throw 'Scope list refused: it has no line of library. Nothing was done.' }
-    if ($faults.Count) { throw "Scope list refused, before any sign-in: $($faults -join '; '). Nothing was done." }
+    if ($faults.Count) { throw "Scope list refused, before any sign-in: $($faults -join '; '). If your spreadsheet showed each line in a single cell, import the exported list as data, separator ;, then remove the lines (README). Nothing was done." }
     [pscustomobject]@{ Keys = $keys; Sites = $sites; Notes = $notes; Sha = Get-SpsFileSha $file.Path; Total = $known.Count }
 }
 
@@ -755,7 +777,7 @@ function Read-SpsScopeFile {
     $delimiter = if ($header.Contains(';')) { ';' } else { ',' }
     $columns = @($header -split $delimiter | ForEach-Object { $_.Trim().Trim('"') })
     $missing = @($SpsScopeColumns | Where-Object { $_ -notin $columns })
-    if ($missing) { throw "Scope list refused: its header lacks the column $($missing -join ', '). Export the list again from the manifest. Nothing was done." }
+    if ($missing) { throw "Scope list refused: its header lacks the column $($missing -join ', '). Export the list again from the manifest. If a spreadsheet saved it, import it as data, separator ;, then remove the lines (README). Nothing was done." }
     $rows = @(@($header) + @($lines | Select-Object -Skip 1) | ConvertFrom-Csv -Delimiter $delimiter)
     [pscustomobject]@{ Path = $full; Rows = $rows }
 }
