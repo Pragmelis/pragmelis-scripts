@@ -1,10 +1,15 @@
 # `Invoke-SpsVersionLimits.ps1` : limites de versions
 
-Version 1.0.3. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
+Version 1.0.4. Son empreinte SHA-256 est dans le [`README.md`](README.md) du dossier : vérifiez-la avant toute
 exécution, comme le dit le [`README.md`](../README.md) du dépôt.
 
 Ce script s'exécute sur le tenant du client, avec un compte nominatif qui détient le rôle Administrateur
 SharePoint, avec l'accord formel du client et selon ses règles d'exploitation pour ce type de traitement.
+
+**C'est l'étape 4 des actions que l'audit recommande.** Lancez-le après le contrôle de la rétention, les sites entiers, les
+fichiers temporaires et les doublons. Attendez la fin de ses tâches avant les actions suivantes : un fichier archivé garde
+toutes ses versions. Supprimez les anciennes versions avant d'archiver des fichiers. Si votre offre permet une nouvelle analyse de ces sites,
+relancez un audit entre les deux : les volumes à archiver seront à jour.
 
 ## Prérequis
 
@@ -80,14 +85,11 @@ tâches que Microsoft exécute de son côté, sur des heures ou des jours : le s
 donne, pour chacune, la commande qui en suit l'avancement et celle qui l'arrête. Arrêter une tâche ne rend pas les
 versions déjà supprimées.
 
-Si l'audit vous recommande aussi d'autres actions (sites entiers, fichiers temporaires, doublons, gros fichiers,
-fichiers inutilisés), faites-les **avant** celle-ci.
-
 ## Ce qu'il ne fait pas
 
-- **Pas de traitement fichier par fichier en version 1.0.3.** Les suppressions des gestes 3 et 4 portent sur des
+- **Pas de traitement fichier par fichier en version 1.0.4.** Les suppressions des gestes 3 et 4 portent sur des
   bibliothèques entières, jamais sur une liste de fichiers.
-- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.3, aucun geste n'est fait sur eux,
+- Il ne traite pas les sites que l'audit a classés en mode par âge : en version 1.0.4, aucun geste n'est fait sur eux,
   et le journal les nomme.
 - Il n'abaisse aucune limite de versions, et ne change aucun autre réglage que celui du geste 2.
 - Il ne règle aucun OneDrive : une adresse de OneDrive est refusée, sans effet sur les autres sites.
