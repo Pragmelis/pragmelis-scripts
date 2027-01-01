@@ -45,8 +45,10 @@
     Set-SPOListVersionPolicy and New-SPOListFileVersionBatchDeleteJob (it is imported through Windows PowerShell when
     its commands are missing).
 
-    Execution step: 6. Run it after the other actions the audit recommends, in this order: check the retention, then
-    whole sites, temporary files, duplicates, large files and cold files.
+    Execution step: 4. Run it after these actions of the audit, in this order: check the retention, whole sites,
+    temporary files, duplicates. Large files, cold files and recycle bins come after it, once its jobs have ended.
+    Delete the old versions before archiving files: an archived file keeps all its versions. If your offer allows a new
+    analysis of these sites, run a new audit in between: the volumes to archive will be up to date.
 
     What the gestures are, for each site in automatic mode and each of its libraries in the manifest: the setting of
     the library to the automatic version limits, unless it already is (confirmation Medium); Microsoft's automatic trim
@@ -114,7 +116,7 @@
     .\Invoke-SpsVersionLimits.ps1 -FollowJournal .\Invoke-SpsVersionLimits-20261211-090000.json
 
 .NOTES
-    Version 1.0.3. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
+    Version 1.0.4. Published by Pragmelis under the MIT licence. Its SHA-256 is given by the README of its folder in the
     public repository: compare it before running.
 #>
 # =====================================================================================================================
@@ -142,16 +144,16 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $SpsScriptName = 'Invoke-SpsVersionLimits'
-$SpsScriptVersion = '1.0.3'
+$SpsScriptVersion = '1.0.4'
 $SpsFormatVersion = '1.1'
 $SpsLever = 'L4'
 $SpsMinimumAgeDays = 30          # Microsoft deletes no version younger than 30 days.
 $SpsMaxAttempts = 6              # bounded retries on 429 and 503
 $SpsScenarios = 'Prudent', 'Standard', 'Aggressive'
 $SpsStep = [ordered]@{
-    number = 6
-    before = @('check the retention', 'whole sites', 'temporary files', 'duplicates', 'large files', 'cold files')
-    text   = 'This script is step 6. Run it after the other actions the audit recommends: check the retention, whole sites, temporary files, duplicates, large files and cold files.'
+    number = 4
+    before = @('check the retention', 'whole sites', 'temporary files', 'duplicates')
+    text   = 'This script is step 4. Run it after these actions of the audit: check the retention, whole sites, temporary files, duplicates. Wait for the end of its jobs before the next actions. Delete the old versions before archiving files. If your offer allows a new analysis of these sites, run a new audit in between: the volumes to archive will be up to date.'
 }
 $SpsGestures = 'Setting', 'AutomaticTrimJob', 'DeleteBeforeDaysJob'   # the gestures of the journal
 $SpsCommands = 'Connect-SPOService', 'Get-SPOTenant', 'Get-SPOListVersionPolicy', 'Set-SPOListVersionPolicy', 'New-SPOListFileVersionBatchDeleteJob', 'Get-SPOListFileVersionBatchDeleteJobProgress'

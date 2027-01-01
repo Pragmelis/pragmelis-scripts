@@ -1,11 +1,11 @@
 {
   "catalogVersion": "1.0",
-  "generatedAt": "2026-12-22T10:38:18Z",
+  "generatedAt": "2027-01-01T07:00:00Z",
   "scripts": [
     {
       "name": "Invoke-SpsVersionLimits",
       "file": "sharepoint/Invoke-SpsVersionLimits.ps1",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "lever": "L4",
       "reads": [
         {
@@ -13,8 +13,8 @@
           "formatVersion": "1.1"
         }
       ],
-      "sha256": "f5ddedcb66a303607c58f7057ea9f13c89b563e78134e374dd106e596186f23c",
-      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-v1.0.3",
+      "sha256": "1603286dd7048c3df2d21a7da89b09b56bd753e09a9746decb3618a385be9759",
+      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-v1.0.4",
       "connection": {
         "mode": "Interactive",
         "module": "Microsoft.Online.SharePoint.PowerShell",
@@ -22,7 +22,7 @@
         "delegatedPermissions": [],
         "role": "SharePoint Administrator"
       },
-      "step": "This script is step 6. Run it after the other actions the audit recommends: check the retention, whole sites, temporary files, duplicates, large files and cold files.",
+      "step": "This script is step 4. Run it after these actions of the audit: check the retention, whole sites, temporary files, duplicates. Wait for the end of its jobs before the next actions. Delete the old versions before archiving files. If your offer allows a new analysis of these sites, run a new audit in between: the volumes to archive will be up to date.",
       "gestures": [
         {
           "name": "Setting",
