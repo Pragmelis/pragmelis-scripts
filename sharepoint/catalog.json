@@ -1,7 +1,37 @@
 {
   "catalogVersion": "1.0",
-  "generatedAt": "2027-01-01T07:00:00Z",
+  "generatedAt": "2027-01-01T07:30:00Z",
   "scripts": [
+    {
+      "name": "Invoke-SpsOldVersions",
+      "file": "sharepoint/Invoke-SpsOldVersions.ps1",
+      "version": "1.0.0",
+      "lever": "L4",
+      "reads": [
+        {
+          "format": "manifest",
+          "formatVersion": "1.2"
+        }
+      ],
+      "sha256": "26e9544456b7fb784f02e8d94d4fb501f9a6ca641e2fbe344925a07da863df4b",
+      "release": "https://github.com/Pragmelis/pragmelis-scripts/releases/tag/sharepoint-Invoke-SpsOldVersions-v1.0.0",
+      "connection": {
+        "mode": "Interactive",
+        "module": "Microsoft.Online.SharePoint.PowerShell",
+        "platform": "Windows",
+        "delegatedPermissions": [],
+        "role": "SharePoint Administrator"
+      },
+      "step": "This script is step 4. Run it after these actions of the audit: check the retention, whole sites, temporary files, duplicates. Delete the old versions before archiving files. If your offer allows a new analysis of these sites, run a new audit in between: the volumes to archive will be up to date.",
+      "gestures": [
+        {
+          "name": "RecycleVersions",
+          "reversible": true,
+          "confirm": "High"
+        }
+      ],
+      "variants": []
+    },
     {
       "name": "Invoke-SpsVersionLimits",
       "file": "sharepoint/Invoke-SpsVersionLimits.ps1",
